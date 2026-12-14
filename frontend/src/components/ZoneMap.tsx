@@ -163,7 +163,7 @@ export function ZoneMap({
                 {zone.forecast_minutes != null && (
                   <>
                     <br />
-                    RED in ~{Math.round(zone.forecast_minutes)} min
+                    RED in about {Math.round(zone.forecast_minutes)} sim-min
                   </>
                 )}
               </div>

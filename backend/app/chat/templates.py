@@ -6,12 +6,14 @@ No emojis are used in responses per project guidelines.
 from __future__ import annotations
 from typing import Optional
 
+from app.config import is_public_url
+
 
 LEVEL_TAG = {
-    "green": "[GREEN - SAFE]",
-    "yellow": "[YELLOW - MODERATE]",
-    "orange": "[ORANGE - WARNING]",
-    "red": "[RED - CRITICAL DANGER]",
+    "green": "[GREEN SIMULATED LEVEL]",
+    "yellow": "[YELLOW SIMULATED LEVEL]",
+    "orange": "[ORANGE SIMULATED LEVEL]",
+    "red": "[RED SIMULATED LEVEL]",
 }
 
 LEVEL_NAME_LOCAL: dict[str, dict[str, str]] = {
@@ -39,9 +41,9 @@ def crowd_status_en(
         f"Count: ~{count} pilgrims | Density: {density:.2f} p/m²",
     ]
     if forecast_minutes is not None:
-        lines.append(f"SURGE NOTICE: Reaching RED in ~{forecast_minutes:.0f} min.")
+        lines.append(f"Estimated red-threshold time from recent counts: ~{forecast_minutes:.0f} min.")
     if divert_to:
-        lines.append(f"RECOMMENDED ROUTE: Consider diverting to {divert_to}.")
+        lines.append(f"Adjacent-zone demo suggestion: {divert_to}. This is not a walking route.")
     lines.append("[SIMULATED DATA]")
     return "\n".join(lines)
 
@@ -60,9 +62,9 @@ def crowd_status_hi(
         f"अनुमानित संख्या: ~{count} श्रद्धालु | घनत्व: {density:.2f} व्यक्ति/म²",
     ]
     if forecast_minutes is not None:
-        lines.append(f"चेतावनी: लगभग {forecast_minutes:.0f} मिनट में अत्यधिक भीड़ की सम्भावना।")
+        lines.append(f"हाल की संख्या के आधार पर लाल सीमा का अनुमान: ~{forecast_minutes:.0f} मिनट।")
     if divert_to:
-        lines.append(f"सुरक्षित मार्ग: कृपया {divert_to} की ओर प्रस्थान करें।")
+        lines.append(f"डेमो में पास के क्षेत्र का सुझाव: {divert_to}। यह पैदल मार्ग नहीं है।")
     lines.append("[अनुकरणीय डेटा]")
     return "\n".join(lines)
 
@@ -236,7 +238,7 @@ def ticket_reply(language: str, zone_name: str = "Subhash Ghat", slot: str = "06
         )
         buttons = ["Check Ghat Crowd", "Divert Route", "Emergency Helpline"]
 
-    return text, buttons
+    return "[DEMO TOKEN ONLY — NOT A VALID PASS OR BOOKING]\n" + text, buttons
 
 
 def facilities_reply(language: str) -> tuple[str, list[str]]:
@@ -353,7 +355,7 @@ def facilities_reply(language: str) -> tuple[str, list[str]]:
     return text, buttons
 
 
-def divert_reply(language: str, target_zone: str = "Subhash Ghat", current_zone: str = "Har Ki Pauri") -> tuple[str, list[str]]:
+def divert_reply(language: str, target_zone: str, current_zone: str) -> tuple[str, list[str]]:
     lang = language.lower()
     if lang == "hi":
         text = (
@@ -420,6 +422,13 @@ def divert_reply(language: str, target_zone: str = "Subhash Ghat", current_zone:
         buttons = ["Get Snan Pass", "Check Crowd", "Facilities"]
 
     return text, buttons
+
+
+def no_safe_divert_reply() -> tuple[str, list[str]]:
+    return (
+        "No safe adjacent zone right now. Stay where you are, follow marshal instructions, call 112 if in danger.",
+        ["Check Crowd", "Facilities", "Emergency SOS"],
+    )
 
 
 def lost_person_reply(language: str) -> tuple[str, list[str]]:
@@ -510,28 +519,34 @@ def language_switched(language: str) -> tuple[str, list[str]]:
 
 def website_reply(language: str, dashboard_url: str = "") -> tuple[str, list[str]]:
     lang = language.lower()
-    target_url = dashboard_url or "https://kumbhraksha.org.in"
+    target_url = dashboard_url or "http://localhost:5173"
+    public_link = is_public_url(target_url)
     if lang == "hi":
+        hi_action_hint = (
+            "लाइव पोर्टल खोलने के लिए दिए गए लिंक अथवा बटन पर क्लिक करें।\n"
+            if public_link
+            else "लाइव पोर्टल खोलने के लिए होस्ट कंप्यूटर के ब्राउज़र में ऊपर दिया गया लिंक खोलें।\n"
+        )
         text = (
             "[KumbhRaksha लाइव पोर्टल व मैप]\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "हरिद्वार महाकुम्भ 2027 का डिजिटल क्राउड-सेफ्टी डैशबोर्ड व रियल-टाइम मैप:\n"
-            f"🔗 वेबसाइट लिंक: {target_url}\n\n"
+            f"वेबसाइट लिंक: {target_url}\n\n"
             "वेब पोर्टल की मुख्य सुविधाएं:\n"
             "• सभी 6 घाटों का लाइव जीपीएस क्राउड हीटमैप\n"
             "• भगदड़ पूर्व चेतावनी एवं 30-मिनट पूर्वानुमान अलर्ट\n"
             "• खोया-पाया (Lost & Found) डिजिटल रिपोर्टिंग व मिलान\n"
             "• सुरक्षित स्नान मार्ग एवं 24x7 आपातकालीन सहायता\n\n"
-            "लाइव पोर्टल खोलने के लिए दिए गए लिंक अथवा बटन पर क्लिक करें।\n"
+            f"{hi_action_hint}"
             "[अनुकरणीय डेटा]"
         )
-        buttons = ["🌐 लाइव डैशबोर्ड देखें", "घाट पर भीड़", "स्नान पास", "मुख्य मेनू"]
+        buttons = ["लाइव डैशबोर्ड देखें", "घाट पर भीड़", "स्नान पास", "मुख्य मेनू"]
     elif lang == "bn":
         text = (
             "[KumbhRaksha লাইভ পোর্টাল ও ম্যাপ]\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "হরিদ্বার মহাকুম্ভ 2027 লাইভ ভিড় সুরক্ষা ড্যাশবোর্ড ও রিয়েল-টাইম ম্যাপ:\n"
-            f"🔗 পোর্টাল লিঙ্ক: {target_url}\n\n"
+            f"পোর্টাল লিঙ্ক: {target_url}\n\n"
             "পোর্টালের মূল সুবিধাসমূহ:\n"
             "• ৬টি ঘাটের লাইভ জিপিএস ভিড় হিটম্যাপ\n"
             "• ভিড় নিয়ন্ত্রণ ও ৩০-মিনিটের পূর্বাভাস সতর্কতা\n"
@@ -539,13 +554,13 @@ def website_reply(language: str, dashboard_url: str = "") -> tuple[str, list[str
             "• নিরাপদ স্নানের বিকল্প রুট ও চিকিৎসা সহায়তা\n\n"
             "[সিমুলেটেড ডেটা]"
         )
-        buttons = ["🌐 লাইভ ড্যাশবোর্ড খুলুন", "ঘাটের ভিড়", "স্নান পাস", "মেনু"]
+        buttons = ["লাইভ ড্যাশবোর্ড খুলুন", "ঘাটের ভিড়", "স্নান পাস", "মেনু"]
     elif lang == "mr":
         text = (
             "[KumbhRaksha थेट पोर्टल व नकाशा]\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "हरिद्वार महाकुंभ 2027 थेट गर्दी सुरक्षा डॅशबोर्ड व नकाशा:\n"
-            f"🔗 वेबसाईट लिंक: {target_url}\n\n"
+            f"वेबसाईट लिंक: {target_url}\n\n"
             "डॅशबोर्डची वैशिष्ट्ये:\n"
             "• सर्व घाटांचा थेट जीपीएस गर्दी हीटमॅप\n"
             "• ३० मिनिटांचा गर्दी वाढण्याचा पूर्वसूचना इशारा\n"
@@ -553,13 +568,13 @@ def website_reply(language: str, dashboard_url: str = "") -> tuple[str, list[str
             "• सुरक्षित पर्यायी मार्ग व २४x७ मदत\n\n"
             "[सिम्युलेटेड डेटा]"
         )
-        buttons = ["🌐 थेट डॅशबोर्ड उघडा", "घाटावरील गर्दी", "स्नान पास", "मेनू"]
+        buttons = ["थेट डॅशबोर्ड उघडा", "घाटावरील गर्दी", "स्नान पास", "मेनू"]
     elif lang == "gu":
         text = (
             "[KumbhRaksha લાઈવ પોર્ટલ અને નકશો]\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "હરિદ્વાર મહાકુંભ 2027 લાઈવ ભીડ સુરક્ષા ડેશબોર્ડ:\n"
-            f"🔗 વેબસાઇટ લિંક: {target_url}\n\n"
+            f"વેબસાઇટ લિંક: {target_url}\n\n"
             "ડેશબોર્ડની મુખ્ય વિશેષતાઓ:\n"
             "• તમામ ઘાટોનો જીવંત ભીડ હીટમેપ\n"
             "• ૩૦-મિનિટનો આગોતરો ચેતવણી ઈશારો\n"
@@ -567,13 +582,13 @@ def website_reply(language: str, dashboard_url: str = "") -> tuple[str, list[str
             "• સુરક્ષિત વૈકલ્પિક સ્નાન માર્ગ\n\n"
             "[સિમ્યુલેટેડ ડેટા]"
         )
-        buttons = ["🌐 લાઈવ ડેશબોર્ડ ખોલો", "ઘાટ પર ભીડ", "સ્નાન પાસ", "મેનુ"]
+        buttons = ["લાઈવ ડેશબોર્ડ ખોલો", "ઘાટ પર ભીડ", "સ્નાન પાસ", "મેનુ"]
     elif lang == "te":
         text = (
             "[KumbhRaksha లైవ్ పోర్టల్ & మ్యాప్]\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "హరిద్వార్ మహాకుంభ్ 2027 లైవ్ క్రౌడ్ సేఫ్టీ డాష్‌బోర్డ్:\n"
-            f"🔗 వెబ్‌సైట్ లింక్: {target_url}\n\n"
+            f"వెబ్‌సైట్ లింక్: {target_url}\n\n"
             "పోర్టల్ ముఖ్య ఫీచర్లు:\n"
             "• ఘాట్ల లైవ్ హీట్‌మ్యాప్ & రద్దీ స్థాయి\n"
             "• 30 నిమిషాల ముందస్తు తొక్కిసలాట హెచ్చరికలు\n"
@@ -581,13 +596,13 @@ def website_reply(language: str, dashboard_url: str = "") -> tuple[str, list[str
             "• సురక్షిత ప్రత్యామ్నాయ మార్గాలు & వైద్య సహాయం\n\n"
             "[సిమ్యులేటెడ్ డేటా]"
         )
-        buttons = ["🌐 లైవ్ డాష్‌బోర్డ్ తెరవండి", "ఘాట్ రద్దీ", "స్నాన పాస్", "మెనూ"]
+        buttons = ["లైవ్ డాష్‌బోర్డ్ తెరవండి", "ఘాట్ రద్దీ", "స్నాన పాస్", "మెనూ"]
     elif lang == "ta":
         text = (
             "[KumbhRaksha நேரலை வலைத்தளம் & வரைபடம்]\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "ஹரித்வார் மகாகும்பமேளா 2027 நேரலை நெரிசல் பாதுகாப்பு டாஷ்போர்டு:\n"
-            f"🔗 வலைத்தள இணைப்பு: {target_url}\n\n"
+            f"வலைத்தள இணைப்பு: {target_url}\n\n"
             "வலைத்தளத்தின் சிறப்பம்சங்கள்:\n"
             "• நேரலை ஜிபிஎஸ் கூட்ட நெரிசல் வரைபடம்\n"
             "• 30 நிமிட முன்கூட்டிய எச்சரிக்கை அறிவிப்பு\n"
@@ -595,22 +610,27 @@ def website_reply(language: str, dashboard_url: str = "") -> tuple[str, list[str
             "• பாதுகாப்பான மாற்றுப்பாதை வழிகாட்டி\n\n"
             "[உருவகப்படுத்தப்பட்ட தரவு]"
         )
-        buttons = ["🌐 நேரலை டாஷ்போர்டு திறக்க", "படித்துறை கூட்டம்", "நீராடல் பாஸ்", "முதன்மை மெனு"]
+        buttons = ["நேரலை டாஷ்போர்டு திறக்க", "படித்துறை கூட்டம்", "நீராடல் பாஸ்", "முதன்மை மெனு"]
     else:
+        en_action_hint = (
+            "Click the link above or button below to launch the Live Dashboard.\n"
+            if public_link
+            else "Open the link above in a browser on the host computer where the dashboard is running.\n"
+        )
         text = (
             "[KUMBHRAKSHA LIVE PORTAL & MAP]\n"
             "━━━━━━━━━━━━━━━━━━━━\n"
             "Real-time Crowd-Safety Command Dashboard for Haridwar Maha Kumbh 2027:\n"
-            f"🔗 Live Portal URL: {target_url}\n\n"
+            f"Live Portal URL: {target_url}\n\n"
             "Web Portal Interactive Capabilities:\n"
             "• Live GPS Crowd Heatmap across all 6 Ghat sectors\n"
             "• 30-Minute Stampede Risk Forecast & Divert Matrix\n"
             "• Lost & Found Digital Registry (photo-less matching)\n"
             "• 24x7 Emergency Medical, Water & Sanitation Locator\n\n"
-            "Click the link above or button below to launch the Live Dashboard.\n"
+            f"{en_action_hint}"
             "[SIMULATED DATA]"
         )
-        buttons = ["🌐 Open Live Dashboard", "Ghat Crowd Status", "Get Snan Pass", "Main Menu"]
+        buttons = ["Open Live Dashboard", "Ghat Crowd Status", "Get Snan Pass", "Main Menu"]
 
     return text, buttons
 
@@ -620,14 +640,14 @@ def menu_en() -> str:
         "KumbhRaksha Safety Assistant\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "Available Services:\n"
-        "  website - Open live crowd map & web portal\n"
-        "  crowd - Check ghat crowd density\n"
-        "  ticket - Get free Snan E-Pass token\n"
-        "  divert - Safe alternate evacuation route\n"
-        "  facilities - Medical, water, bio-toilets & helplines\n"
+        "  website - Open the web dashboard\n"
+        "  crowd - Check simulated ghat density\n"
+        "  ticket - Create a demo-only token (not a real pass)\n"
+        "  divert - View a lowest-density adjacent-zone suggestion\n"
+        "  facilities - View sample facility information\n"
         "  lost - Report separated person\n"
         "  found - Report found person\n"
-        "  help / sos - Emergency SOS assistance\n"
+        "  help / sos - Record a demo incident; no responders are dispatched\n"
         "  /lite - Ultra-fast text lite mode\n"
         "[SIMULATED DATA]"
     )
@@ -654,7 +674,7 @@ def menu_hi() -> str:
 def menu(language: str) -> tuple[str, list[str]]:
     lang = language.lower()
     if lang == "hi":
-        return menu_hi(), ["🌐 लाइव डैशबोर्ड", "भीड़ जांचें", "स्नान पास", "सुरक्षित मार्ग", "सुविधाएं"]
+        return menu_hi(), ["लाइव डैशबोर्ड", "भीड़ जांचें", "स्नान पास", "सुरक्षित मार्ग", "सुविधाएं"]
     elif lang == "bn":
         text = (
             "KumbhRaksha তীর্থযাত্রী সহায়ক\n"
@@ -669,7 +689,7 @@ def menu(language: str) -> tuple[str, list[str]]:
             "  পাওয়া - পাওয়া ব্যক্তির রিপোর্ট\n"
             "  সাহায্য / sos - জরুরি সাহায্য"
         )
-        return text, ["🌐 লাইভ ড্যাশবোর্ড", "ঘাটের ভিড়", "স্নান পাস", "বিকল্প রুট", "জরুরি সাহায্য"]
+        return text, ["লাইভ ড্যাশবোর্ড", "ঘাটের ভিড়", "স্নান পাস", "বিকল্প রুট", "জরুরি সাহায্য"]
     elif lang == "mr":
         text = (
             "KumbhRaksha सुरक्षा सहाय्यक\n"
@@ -684,7 +704,7 @@ def menu(language: str) -> tuple[str, list[str]]:
             "  सापडले - सापडलेल्या व्यक्तीची नोंद\n"
             "  मदत - आपत्कालीन मदत"
         )
-        return text, ["🌐 थेट डॅशबोर्ड", "घाटावरील गर्दी", "स्नान पास", "पर्यायी मार्ग", "मदत केंद्र"]
+        return text, ["थेट डॅशबोर्ड", "घाटावरील गर्दी", "स्नान पास", "पर्यायी मार्ग", "मदत केंद्र"]
     elif lang == "gu":
         text = (
             "KumbhRaksha સુરક્ષા સહાયક\n"
@@ -699,7 +719,7 @@ def menu(language: str) -> tuple[str, list[str]]:
             "  મળેલ - મળેલ વ્યક્તિની માહિતી\n"
             "  મદદ - કટોકટી સહાય"
         )
-        return text, ["🌐 લાઈવ ડેશબોર્ડ", "ઘાટ પર ભીડ", "સ્નાન પાસ", "વૈકલ્પિક માર્ગ", "સહાયતા"]
+        return text, ["લાઈવ ડેશબોર્ડ", "ઘાટ પર ભીડ", "સ્નાન પાસ", "વૈકલ્પિક માર્ગ", "સહાયતા"]
     elif lang == "te":
         text = (
             "KumbhRaksha భద్రతా సహాయకుడు\n"
@@ -714,7 +734,7 @@ def menu(language: str) -> tuple[str, list[str]]:
             "  దొరికిన - దొరికిన వారి రిపోర్ట్\n"
             "  సహాయం - అత్యవసర SOS"
         )
-        return text, ["🌐 లైవ్ డాష్‌బోర్డ్", "ఘాట్ రద్దీ", "స్నాన పాస్", "సురక్షిత మార్గం", "సహాయం"]
+        return text, ["లైవ్ డాష్‌బోర్డ్", "ఘాట్ రద్దీ", "స్నాన పాస్", "సురక్షిత మార్గం", "సహాయం"]
     elif lang == "ta":
         text = (
             "KumbhRaksha பாதுகாப்பு உதவியாளர்\n"
@@ -729,27 +749,39 @@ def menu(language: str) -> tuple[str, list[str]]:
             "  கிடைத்தார் - கிடைத்தவர் பதிவு\n"
             "  உதவி - அவசர உதவி SOS"
         )
-        return text, ["🌐 நேரலை டாஷ்போர்டு", "படித்துறை கூட்டம்", "நீராடல் பாஸ்", "மாற்று வழி", "உதவி"]
+        return text, ["நேரலை டாஷ்போர்டு", "படித்துறை கூட்டம்", "நீராடல் பாஸ்", "மாற்று வழி", "உதவி"]
     else:
-        return menu_en(), ["🌐 Live Dashboard", "Ghat Crowd", "Get Snan Pass", "Divert Route", "Facilities"]
+        return menu_en(), ["Live Dashboard", "Ghat Crowd", "Get Snan Pass", "Divert Route", "Facilities"]
 
 
 
-def sos_reply_en(facility_name: str, dist_km: float, maps_link: str) -> str:
+def sos_reply_en(
+    facility_name: str,
+    dist_km: float,
+    maps_link: str,
+    facility_type: Optional[str] = None,
+) -> str:
+    type_label = f" [{facility_type}]" if facility_type else ""
     return (
         f"[EMERGENCY SOS RECEIVED]\n"
-        f"Nearest facility: {facility_name} ({dist_km:.2f} km)\n"
+        f"Nearest facility: {facility_name}{type_label} ({dist_km:.2f} km)\n"
         f"Navigation Link: {maps_link}\n"
-        f"Stay calm. Rapid response personnel have been dispatched."
+        f"Call 112 (police) or 108 (ambulance) yourself. This demo dispatches no responders."
     )
 
 
-def sos_reply_hi(facility_name: str, dist_km: float, maps_link: str) -> str:
+def sos_reply_hi(
+    facility_name: str,
+    dist_km: float,
+    maps_link: str,
+    facility_type: Optional[str] = None,
+) -> str:
+    type_label = f" [{facility_type}]" if facility_type else ""
     return (
         f"[आपातकाल सूचना प्राप्त]\n"
-        f"निकटतम सुविधा: {facility_name} ({dist_km:.2f} किमी)\n"
+        f"निकटतम सुविधा: {facility_name}{type_label} ({dist_km:.2f} किमी)\n"
         f"मार्ग लिंक: {maps_link}\n"
-        f"कृपया शांत रहें। सहायता दल आपकी ओर अग्रसर है।"
+        f"Call 112 (police) or 108 (ambulance) yourself. This demo dispatches no responders."
     )
 
 
@@ -765,27 +797,83 @@ def subscription_confirmed_en(zone_name: str) -> str:
 
 
 def subscription_alert_en(
-    zone_name: str, level: str, divert_to: Optional[str]
+    zone_name: str,
+    level: str,
+    divert_to: Optional[str],
+    forecast_minutes: Optional[float] = None,
 ) -> str:
     tag = LEVEL_TAG.get(level, "[STATUS]")
     msg = f"{tag} ALERT: {zone_name} is now {level.upper()}."
+    if forecast_minutes is not None and forecast_minutes < 10:
+        msg += f" Estimated RED in about {round(forecast_minutes)} sim-min."
     if divert_to:
-        msg += f" Consider: {divert_to}"
+        msg += f" Consider: {divert_to}."
     msg += " [SIMULATED DATA]"
     return msg
 
 
 def subscription_alert_hi(
-    zone_name: str, level: str, divert_to: Optional[str]
+    zone_name: str,
+    level: str,
+    divert_to: Optional[str],
+    forecast_minutes: Optional[float] = None,
 ) -> str:
     hi_level = LEVEL_NAME_LOCAL["hi"].get(level, level)
     msg = f"[{hi_level}] अलर्ट: {zone_name} अब {hi_level} स्तर पर है।"
+    if forecast_minutes is not None and forecast_minutes < 10:
+        msg += f" लगभग {round(forecast_minutes)} सिम-मिनट में लाल सीमा का अनुमान।"
     if divert_to:
-        msg += f" वैकल्पिक: {divert_to}"
-    msg += " [अनुकरणीय डेटा]"
+        msg += f" वैकल्पिक: {divert_to}।"
+    msg += " [SIMULATED DATA / अनुकरणीय डेटा]"
     return msg
 
 
 def lite(text: str) -> str:
-    """Truncate to 200 chars for lite mode."""
+    """Safety bound to 200 chars for generic lite fallback."""
     return text[:200]
+
+
+def crowd_status_lite(
+    zone_name: str,
+    count: int,
+    density: float,
+    level: str,
+    forecast_minutes: Optional[float],
+    divert_to: Optional[str],
+) -> str:
+    parts = [f"{zone_name}: {level.upper()} ({density:.2f}/m2, ~{count})"]
+    if forecast_minutes is not None:
+        parts.append(f"Red~{forecast_minutes:.0f}m")
+    if divert_to:
+        parts.append(f"-> {divert_to}")
+    parts.append("[SIM]")
+    return " ".join(parts)[:200]
+
+
+def crowd_top_lite(entries: list[tuple[str, str, float]]) -> str:
+    lines = [f"{name}: {level.upper()} {density:.2f}/m2" for name, level, density in entries[:3]]
+    lines.append("[SIM]")
+    return "\n".join(lines)[:200]
+
+
+def divert_lite(current_zone: str, target_zone: Optional[str]) -> str:
+    if not target_zone:
+        return "No safe adjacent zone right now. Stay where you are, follow marshal instructions, call 112 if in danger."
+    return f"Avoid {current_zone}. Move to {target_zone}. [SIM]"[:200]
+
+
+def sos_reply_lite(
+    facility_name: str,
+    dist_km: float,
+    facility_type: Optional[str] = None,
+) -> str:
+    label = facility_type or "emergency"
+    return f"SOS logged. Nearest {label}: {facility_name} ({dist_km:.2f}km). Call 112/108. No responders dispatched."[:200]
+
+
+def sos_no_facility_lite() -> str:
+    return "SOS logged. No emergency facility found. Call 112 (police) or 108 (ambulance). No responders dispatched."
+
+
+def sos_need_location_lite() -> str:
+    return "SOS detected. Send GPS location pin. Call 112 (police) or 108 (ambulance). No responders dispatched."

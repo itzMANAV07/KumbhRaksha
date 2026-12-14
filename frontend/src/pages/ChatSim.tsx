@@ -1,20 +1,16 @@
-/**
- * ChatSim : web-based chat simulator for KumbhRaksha.
- * Supports 7 Indian languages (EN, HI, BN, MR, GU, TE, TA),
- * ticket/pass generation, facility assistance, and crowd diversion.
- */
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, type FacilityOption, type ZoneResponse } from "../api/client";
 import { SimBadge } from "../components/SimBadge";
 
-interface Message {
-  id: string;
-  role: "user" | "bot";
-  text: string;
-  buttons?: string[];
-  timestamp: Date;
-}
+const ZONE_NAMES: Record<string, string> = {
+  "har-ki-pauri": "Har Ki Pauri",
+  "brahmakund": "Brahmakund",
+  "ganga-ghat-upper": "Ganga Ghat (Upper)",
+  "subhash-ghat": "Subhash Ghat",
+  "moti-bazaar": "Moti Bazaar",
+  "railway-road": "Railway Road Entry",
+};
 
 const LANGUAGES = [
   { code: "en", label: "EN", name: "English" },
@@ -26,292 +22,269 @@ const LANGUAGES = [
   { code: "ta", label: "TA", name: "தமிழ்" },
 ];
 
-const QUICK_REPLIES_BY_LANG: Record<string, string[]> = {
-  en: [
-    "🌐 Open Live Dashboard",
-    "How is the crowd at Har Ki Pauri?",
-    "Book Free Snan Pass",
-    "Where is nearest water and doctor?",
-    "Safe Divert Route",
-    "Emergency Help / SOS",
-  ],
-  hi: [
-    "🌐 लाइव डैशबोर्ड व मैप देखें",
-    "हर की पौड़ी पर कितनी भीड़ है?",
-    "स्नान ई-पास बुक करें",
-    "पानी व डॉक्टर कहाँ है?",
-    "सुरक्षित रास्ता बताएं",
-    "मदद / आपातकाल",
-  ],
-  bn: [
-    "🌐 লাইভ ড্যাশবোর্ড ও ম্যাপ",
-    "হর কি পৌড়ীতে ভিড় কেমন?",
-    "স্নান ই-পাস বুক করুন",
-    "পানীয় জল ও ডাক্তার কোথায়?",
-    "বিকল্প রুট",
-    "জরুরি সাহায্য",
-  ],
-  mr: [
-    "🌐 थेट डॅशबोर्ड व नकाशा",
-    "हर की पौरीवर गर्दी कशी आहे?",
-    "स्नान ई-पास बुक करा",
-    "पाणी व दवाखाना कुठे आहे?",
-    "पर्यायी मार्ग",
-    "मदत / आपत्कालीन",
-  ],
-  gu: [
-    "🌐 લાઈવ ડેશબોર્ડ અને નકશો",
-    "હર કી પૌરી પર ભીડ કેવી છે?",
-    "સ્નાન ઇ-પાસ બુક કરો",
-    "પાણી અને ડૉક્ટર ક્યાં છે?",
-    "વૈકલ્પિક માર્ગ",
-    "મદદ / કટોકટી",
-  ],
-  te: [
-    "🌐 లైవ్ డాష్‌బోర్డ్ & మ్యాప్",
-    "హర్ కీ పౌరీ వద్ద రద్దీ ఎలా ఉంది?",
-    "స్నాన ఈ-పాస్ బుక్ చేసుకోండి",
-    "మంచినీరు మరియు వైద్య కేంద్రం ఎక్కడ ఉంది?",
-    "సురక్షిత ప్రత్యామ్నాయ మార్గం",
-    "అత్యవసర సహాయం",
-  ],
-  ta: [
-    "🌐 நேரலை டாஷ்போர்டு",
-    "ஹர் கி பௌரியில் கூட்டம் எப்படி இருக்கிறது?",
-    "நீராடல் இ-பாஸ் பதிவு செய்யவும்",
-    "குடிநீர் மற்றும் மருத்துவர் எங்கே?",
-    "பாதுகாப்பான மாற்று வழி",
-    "அவசர உதவி",
-  ],
+const MENU: Record<string, string[]> = {
+  en: ["Crowd status", "Nearby facilities", "Adjacent-zone suggestion", "Record SOS demo", "Lost and found", "Open dashboard"],
+  hi: ["भीड़ की स्थिति", "पास की सुविधाएँ", "पास के क्षेत्र का सुझाव", "डेमो SOS दर्ज करें", "खोया-पाया", "डैशबोर्ड खोलें"],
+  bn: ["ভিড়ের অবস্থা", "কাছের সুবিধা", "পাশের জোনের পরামর্শ", "ডেমো SOS নথিভুক্ত করুন", "হারানো ও পাওয়া", "ড্যাশবোর্ড খুলুন"],
+  mr: ["गर्दीची स्थिती", "जवळच्या सुविधा", "शेजारील क्षेत्राची सूचना", "डेमो SOS नोंदवा", "हरवले-सापडले", "डॅशबोर्ड उघडा"],
+  gu: ["ભીડની સ્થિતિ", "નજીકની સુવિધાઓ", "પાસના ઝોનનું સૂચન", "ડેમો SOS નોંધો", "ખોવાયેલું અને મળેલું", "ડેશબોર્ડ ખોલો"],
+  te: ["రద్దీ స్థితి", "సమీప సౌకర్యాలు", "పక్క జోన్ సూచన", "డెమో SOS నమోదు", "తప్పిపోయినవి మరియు దొరికినవి", "డాష్‌బోర్డ్ తెరవండి"],
+  ta: ["கூட்ட நிலை", "அருகிலுள்ள வசதிகள்", "அடுத்த மண்டலப் பரிந்துரை", "டெமோ SOS பதிவு", "தொலைந்தவை மற்றும் கிடைத்தவை", "டாஷ்போர்டைத் திறக்கவும்"],
 };
 
-const WELCOME_MESSAGES: Record<string, string> = {
-  en: "Namaste! Welcome to KumbhRaksha Safety Assistant for Haridwar Maha Kumbh 2027.\n\nI can help you check ghat crowd levels, issue free Snan Time-Slot E-Passes, guide you through safe alternate routes, and find 24x7 medical or water facilities.\n\nSelect a quick service below or type your question.",
-  hi: "नमस्ते! हरिद्वार महाकुम्भ 2027 सुरक्षा सहायक में आपका स्वागत है।\n\nमैं आपको घाटों पर भीड़ की स्थिति, निःशुल्क स्नान ई-पास, सुरक्षित वैकल्पिक रास्ते और 24x7 पेयजल व चिकित्सा सहायता प्रदान कर सकता हूँ।\n\nकृपया नीचे दिए गए विकल्प चुनें या अपना प्रश्न लिखें।",
-  bn: "নমস্কার! হরিদ্বার মহাকুম্ভ 2027 সুরক্ষা সহায়ক-এ আপনাকে স্বাগতম।\n\nআমি আপনাকে ঘাটের ভিড়ের অবস্থা, বিনামূল্যে স্নান ই-পাস, নিরাপদ বিকল্প রুট এবং ২৪x৭ চিকিৎসা ও পানীয় জলের কেন্দ্র সম্পর্কে তথ্য দিতে পারি।",
-  mr: "नमस्कार! हरिद्वार महाकुंभ 2027 सुरक्षा सहाय्यकामध्ये आपले स्वागत आहे.\n\nमी आपल्याला घाटावरील गर्दी, मोफत स्नान ई-पास, सुरक्षित पर्यायी मार्ग आणि 24x7 वैद्यकीय व पिण्याच्या पाण्याची माहिती देऊ शकतो.",
-  gu: "નમસ્તે! હરિદ્વાર મહાકુંભ 2027 સુરક્ષા સહાયકમાં આપનું સ્વાગત છે.\n\nહું તમને ઘાટ પર ભીડની સ્થિતિ, મફત સ્નાન ઇ-પાસ, સુરક્ષિત વૈકલ્પિક માર્ગો અને તબીબી સુવિધાઓ વિશે માર્ગદર્શન આપી શકું છું.",
-  te: "నమస్కారం! హరిద్వార్ మహాకుంభ్ 2027 భద్రతా సహాయకుడికి స్వాగతం.\n\nనేను మీకు ఘాట్ రద్దీ వివరాలు, ఉచిత స్నాన ఈ-పాస్, సురక్షిత ప్రత్యామ్నాయ మార్గాలు మరియు 24x7 వైద్య సదుపాయాల సమాచారాన్ని అందించగలను.",
-  ta: "வணக்கம்! ஹரித்வார் மகாகும்பமேளா 2027 பாதுகாப்பு உதவியாளருக்கு உங்களை வரவேற்கிறோம்.\n\nபடித்துறை கூட்டம், இலவச நீராடல் இ-பாஸ், பாதுகாப்பான மாற்று வழிகள் மற்றும் 24x7 மருத்துவ வசதிகள் குறித்து நான் உதவ முடியும்.",
-};
+const PROMPTS = [
+  "How is the crowd at Har Ki Pauri?",
+  "Show nearby facilities",
+  "Suggest a lower-density adjacent zone",
+  "help",
+];
 
 export function ChatSim() {
   const navigate = useNavigate();
-  const [lang, setLang] = useState<string>("en");
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome",
-      role: "bot",
-      text: WELCOME_MESSAGES["en"],
-      buttons: ["🌐 Open Live Dashboard", "How is the crowd at Har Ki Pauri?", "Book Free Snan Pass", "Nearest Medical Post & Water"],
-      timestamp: new Date(),
-    },
-  ]);
-  const [input, setInput] = useState("");
+  const [lang, setLang] = useState("en");
+  const [chatId] = useState(() => `web-chat-${Date.now()}`);
+  const [facilities, setFacilities] = useState<FacilityOption[]>([]);
+  const [locationId, setLocationId] = useState("");
+  const [userCoords, setUserCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [userZone, setUserZone] = useState<ZoneResponse | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [showSosSetup, setShowSosSetup] = useState(false);
+  const [freeText, setFreeText] = useState("");
   const [sending, setSending] = useState(false);
-  const chatId = useRef(`web-chat-${Date.now()}`);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [response, setResponse] = useState("Choose an action to see a short demo response.");
+  const [responseTitle, setResponseTitle] = useState("Welcome");
 
-  const handleButtonClick = (btnText: string) => {
-    const lower = btnText.toLowerCase();
-    if (
-      btnText.startsWith("🌐") ||
-      lower.includes("dashboard") ||
-      lower.includes("लाइव डैशबोर्ड") ||
-      lower.includes("ড্যাশবোর্ড") ||
-      lower.includes("डॅशबोर्ड") ||
-      lower.includes("ડેશબોર્ડ") ||
-      lower.includes("డాష్‌బోర్డ్") ||
-      lower.includes("டாஷ்போர்டு") ||
-      lower.includes("live map") ||
-      lower.includes("open website")
-    ) {
+  useEffect(() => {
+    api.getFacilities().then(setFacilities).catch(() => setFacilities([]));
+  }, []);
+
+  const handleUseMyLocation = () => {
+    if (!("geolocation" in navigator)) {
+      setResponseTitle("Location unavailable");
+      setResponse("Your browser does not support geolocation.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        setUserCoords(coords);
+        try {
+          const zone = await api.getZoneAt(coords.lat, coords.lon);
+          setUserZone(zone);
+          const divertName = zone.divert_to
+            ? ZONE_NAMES[zone.divert_to] ?? zone.divert_to
+            : null;
+          setResponseTitle(`Your zone: ${zone.name}`);
+          setResponse(
+            divertName
+              ? `Detected zone: ${zone.name} (${(zone.level ?? "green").toUpperCase()}, ${(zone.density ?? 0).toFixed(2)} p/m²). Divert suggestion: ${divertName}. [SIMULATED DATA]`
+              : `Detected zone: ${zone.name} (${(zone.level ?? "green").toUpperCase()}, ${(zone.density ?? 0).toFixed(2)} p/m²). No diversion needed right now. [SIMULATED DATA]`
+          );
+        } catch {
+          setUserZone(null);
+          setResponseTitle("Outside demo zones");
+          setResponse("Your current location is outside the 6 simulated Mela zones.");
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        setLocating(false);
+        setResponseTitle("Location blocked");
+        setResponse("Could not read browser location. Allow location permission or pick a sample facility.");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleFreeTextSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = freeText.trim();
+    if (!trimmed || sending) return;
+
+    setSending(true);
+    setResponseTitle(trimmed);
+    setResponse("Checking the demo data…");
+    try {
+      const result = await api.sendChat({
+        chat_id: chatId,
+        text: trimmed,
+        language: lang,
+        ...(userCoords ? { lat: userCoords.lat, lon: userCoords.lon } : {}),
+      });
+      setResponse(result.text);
+      setFreeText("");
+    } catch {
+      setResponse("Could not reach the server. Check that the backend is running, then try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const chooseAction = async (index: number) => {
+    if (index === 4) {
+      navigate("/lost-found");
+      return;
+    }
+    if (index === 5) {
       navigate("/");
       return;
     }
-    send(btnText);
-  };
+    if (index === 3 && !showSosSetup) {
+      setShowSosSetup(true);
+      setResponseTitle("SOS demo");
+      setResponse("Choose a sample location, then record a simulated SOS incident.");
+      return;
+    }
+    if (sending) return;
 
-  const send = async (text: string, overrideLang?: string) => {
-    if (!text.trim() || sending) return;
+    const prompt =
+      index === 0 && userCoords ? "How is the crowd here?" : PROMPTS[index];
+    if (!prompt) return;
+    const selected = facilities.find((facility) => facility.id === locationId);
+    if (index === 3 && !selected) {
+      setResponse("Select a sample location first. The location comes from the demo facilities list.");
+      return;
+    }
 
-    const currentLang = overrideLang || lang;
-    const userMsg: Message = {
-      id: `user-${Date.now()}`,
-      role: "user",
-      text,
-      timestamp: new Date(),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInput("");
     setSending(true);
-
+    setResponseTitle(MENU[lang][index]);
+    setResponse("Checking the demo data…");
     try {
-      const res = await api.sendChat({
-        chat_id: chatId.current,
-        text,
-        language: currentLang,
+      const coordsPayload =
+        index === 3 && selected
+          ? { lat: selected.lat, lon: selected.lon }
+          : (index === 0 || index === 2) && userCoords
+          ? { lat: userCoords.lat, lon: userCoords.lon }
+          : {};
+      const result = await api.sendChat({
+        chat_id: chatId,
+        text: prompt,
+        language: lang,
+        ...coordsPayload,
       });
-
-      const botMsg: Message = {
-        id: `bot-${Date.now()}`,
-        role: "bot",
-        text: res.text,
-        buttons: res.buttons,
-        timestamp: new Date(),
-      };
-      setMessages((prev) => [...prev, botMsg]);
+      setResponse(result.text);
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: "bot",
-          text: "Could not reach server. Please check the backend is running.",
-          timestamp: new Date(),
-        },
-      ]);
+      setResponse("Could not reach the server. Check that the backend is running, then try again.");
     } finally {
       setSending(false);
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
     }
   };
 
-  const handleLanguageSwitch = (newLang: string) => {
-    if (newLang === lang) return;
-    setLang(newLang);
-    // Send a message to inform the backend and receive active language confirmation
-    const langObj = LANGUAGES.find((l) => l.code === newLang);
-    const switchPrompt = `Switch language to ${langObj?.name || newLang}`;
-    send(switchPrompt, newLang);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    send(input);
-  };
-
-  const activeQuickReplies = QUICK_REPLIES_BY_LANG[lang] || QUICK_REPLIES_BY_LANG["en"];
-
   return (
-    <div className="chat-sim">
-      <div className="chat-sim__header">
+    <main className="chat-sim">
+      <header className="chat-sim__header">
         <div>
-          <h1 className="page-title">Pilgrim Safety Chat Assistant</h1>
-          <p className="page-subtitle">Interactive 24x7 Multilingual Safety &amp; E-Pass Portal (Kumbh 2027)</p>
+          <h1 className="page-title">Safety help</h1>
+          <p className="page-subtitle">Choose a button. Responses use simulated data.</p>
         </div>
         <div className="chat-sim__header-right">
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={handleUseMyLocation}
+            disabled={locating}
+          >
+            {locating ? "Locating…" : "Use my location"}
+          </button>
           <SimBadge />
-          <div className="lang-toggle-bar" role="group" aria-label="Select Language">
-            {LANGUAGES.map((l) => (
+          <div className="lang-toggle-bar" role="group" aria-label="Select language">
+            {LANGUAGES.map((language) => (
               <button
-                key={l.code}
-                id={`lang-${l.code}-btn`}
-                className={`lang-toggle__btn ${lang === l.code ? "lang-toggle__btn--active" : ""}`}
-                onClick={() => handleLanguageSwitch(l.code)}
+                key={language.code}
+                className={`lang-toggle__btn ${lang === language.code ? "lang-toggle__btn--active" : ""}`}
+                onClick={() => setLang(language.code)}
                 type="button"
-                title={l.name}
+                title={language.name}
+                aria-pressed={lang === language.code}
               >
-                {l.label}
+                {language.label}
               </button>
             ))}
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="chat-sim__window">
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={`chat-msg chat-msg--${m.role}`}
+      <section className="chat-sim__workspace" aria-label="Safety help menu">
+        <div className="chat-sim__response" aria-live="polite">
+          {userZone && (
+            <div className="lf-notification-note" role="status" style={{ marginBottom: "0.75rem" }}>
+              <strong>Your zone: {userZone.name}</strong>{" "}
+              ({(userZone.level ?? "green").toUpperCase()})
+              {userZone.divert_to
+                ? ` · Divert to: ${ZONE_NAMES[userZone.divert_to] ?? userZone.divert_to}`
+                : " · No diversion needed"}
+            </div>
+          )}
+          <span className="chat-sim__response-label">{responseTitle}</span>
+          <p>{response}</p>
+          {showSosSetup && (
+            <div className="chat-sim__sos-setup">
+              <label htmlFor="sos-demo-location">Sample location</label>
+              <select id="sos-demo-location" value={locationId} onChange={(event) => setLocationId(event.target.value)}>
+                <option value="">Choose a location</option>
+                {facilities.filter((facility) => facility.demo).map((facility) => (
+                  <option key={facility.id} value={facility.id}>{facility.name}</option>
+                ))}
+              </select>
+              <button className="btn btn--primary" onClick={() => void chooseAction(3)} disabled={sending || !locationId} type="button">
+                {sending ? "Saving…" : "Record demo SOS"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <nav className="chat-sim__menu" aria-label="Choose an action">
+          <h2>What do you need?</h2>
+          <div className="chat-sim__menu-grid">
+            {MENU[lang].map((label, index) => (
+              <button
+                key={label}
+                type="button"
+                className="chat-sim__menu-button"
+                onClick={() => void chooseAction(index)}
+                disabled={sending}
+              >
+                <span className="chat-sim__menu-index">0{index + 1}</span>
+                <span>{label}</span>
+                {index < 4 && <span className="chat-sim__menu-arrow" aria-hidden="true">→</span>}
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={handleFreeTextSubmit}
+            style={{ display: "flex", gap: "0.5rem", marginTop: "0.85rem", alignItems: "center" }}
           >
-            <div className="chat-msg__bubble">
-              <p className="chat-msg__text" style={{ whiteSpace: "pre-wrap" }}>{m.text}</p>
-              {m.role === "bot" && (m.text.includes("LIVE PORTAL") || m.text.includes("लाइव पोर्टल") || m.text.includes("Live Portal URL") || m.text.includes("वेबसाइट लिंक")) && (
-                <div style={{ marginTop: "10px", marginBottom: "4px" }}>
-                  <button
-                    type="button"
-                    className="btn btn--primary"
-                    style={{ fontSize: "0.85rem", padding: "6px 14px", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                    onClick={() => navigate("/")}
-                  >
-                    <span>🗺️</span>
-                    <span>{lang === "hi" ? "लाइव मैप व डैशबोर्ड खोलें" : "Open Live Map & Dashboard"}</span>
-                  </button>
-                </div>
-              )}
-              {m.buttons && m.buttons.length > 0 && (
-                <div className="chat-msg__btns">
-                  {m.buttons.map((b) => (
-                    <button
-                      key={b}
-                      className="chat-msg__btn"
-                      onClick={() => handleButtonClick(b)}
-                      type="button"
-                    >
-                      {b}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <span className="chat-msg__time">
-              {m.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-            </span>
-          </div>
-        ))}
-        {sending && (
-          <div className="chat-msg chat-msg--bot">
-            <div className="chat-msg__bubble chat-msg__bubble--typing">
-              <span /><span /><span />
-            </div>
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
-
-      {/* Quick replies */}
-      <div className="chat-sim__quick-replies">
-        {activeQuickReplies.map((q) => (
+            <input
+              id="chat-free-text"
+              type="text"
+              maxLength={500}
+              placeholder="Ask in English or Hinglish, e.g. Moti Bazaar pe kitni bheed hai"
+              value={freeText}
+              onChange={(e) => setFreeText(e.target.value)}
+              disabled={sending}
+              style={{ flex: 1, padding: "0.55rem 0.75rem" }}
+              aria-label="Ask safety assistant"
+            />
+            <button
+              id="chat-free-send-btn"
+              type="submit"
+              className="btn btn--primary"
+              disabled={sending || !freeText.trim()}
+            >
+              Send
+            </button>
+          </form>
           <button
-            key={q}
-            className="quick-reply"
-            onClick={() => send(q)}
-            disabled={sending}
             type="button"
+            className="chat-sim__back-button"
+            onClick={() => { setShowSosSetup(false); setResponseTitle("Welcome"); setResponse("Choose an action to see a short demo response."); }}
           >
-            {q}
+            Back to menu
           </button>
-        ))}
-      </div>
-
-      <form className="chat-sim__input-row" onSubmit={handleSubmit}>
-        <input
-          id="chat-input"
-          type="text"
-          className="chat-sim__input"
-          placeholder={
-            lang === "hi"
-              ? "संदेश लिखें (उदा. हर की पौड़ी पर भीड़, स्नान पास, पानी)..."
-              : lang === "bn"
-              ? "বার্তা লিখুন (যেমন স্নান পাস, ভিড়, পানীয় জল)..."
-              : "Type a message (e.g. check crowd, book snan pass, nearest water)..."
-          }
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          disabled={sending}
-          autoComplete="off"
-        />
-        <button
-          id="chat-send-btn"
-          type="submit"
-          className="btn btn--primary chat-sim__send"
-          disabled={sending || !input.trim()}
-        >
-          Send
-        </button>
-      </form>
-    </div>
+        </nav>
+      </section>
+    </main>
   );
 }

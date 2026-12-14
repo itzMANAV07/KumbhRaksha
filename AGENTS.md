@@ -20,7 +20,7 @@ English. All data shown to users is clearly labelled SIMULATED DATA.
 1. Never fabricate coordinates. All GeoJSON must come from data/zones.geojson
    or data/facilities.json. If a required field is missing, raise a validation
    error; never invent a value.
-2. No PII stored beyond the Mela window. Every report with personal data must
+2. No PII stored beyond the Mela window. Every report with personal data musti
    be deleted by the scripts/purge_after_mela.py job.
 3. Consent before subscription. Never store a chat_id for proactive alerts
    without an explicit yes / haan reply to the consent prompt.
@@ -48,7 +48,7 @@ Validation  | Pydantic v2                   | strict mode where noted
 Simulator   | Pure Python + asyncio         | no external deps
 Frontend    | React 19 + Vite               | TypeScript
 Map         | Leaflet + react-leaflet       | no Mapbox key required
-Chat        | python-telegram-bot v21       | webhook mode
+Chat        | python-telegram-bot v21       | long-polling mode; no public webhook
 LLM         | google-generativeai (Gemini)  | optional, timeout 3 s
 Tests       | pytest + pytest-asyncio       |
 
@@ -81,8 +81,7 @@ All secrets live in .env (gitignored). Copy .env.example and fill in.
 
 Variable                  | Required | Description
 --------------------------|----------|------------------------------------------
-TELEGRAM_BOT_TOKEN        | Yes (M7) | From BotFather
-TELEGRAM_WEBHOOK_SECRET   | Yes (M7) | Random string
+TELEGRAM_BOT_TOKEN        | No       | Optional; enables Telegram long polling when configured
 GEMINI_API_KEY            | No       | Falls back to keyword rules if absent
 DATABASE_URL              | No       | Defaults to sqlite+aiosqlite:///./kumbh.db
 SIM_TICK_SECONDS          | No       | Simulator tick interval, default 5
@@ -94,8 +93,13 @@ ALERT_COOLDOWN_MINUTES    | No       | Per-user alert cooldown, default 10
 
     KumbhRaksha/
     |- AGENTS.md                  <- this file
+    |- README.md                  <- setup, configuration, demo and tests
+    |- LICENSE                   <- MIT license
     |- docs/
-    |  `- BLUEPRINT.md            <- full technical specification
+    |  |- BLUEPRINT.md            <- full technical specification
+    |  |- TECHNICAL_DESIGN.md     <- current implementation and architecture
+    |  |- SAMPLE_DATA_AND_TESTS.md <- sample data and test inventory
+    |  `- HACKATHON_SUBMISSION_REPORT.md <- submission brief and implementation plan
     |- .env.example
     |- data/
     |  |- zones.geojson           <- traced by Person B in M1
@@ -124,7 +128,7 @@ ALERT_COOLDOWN_MINUTES    | No       | Per-user alert cooldown, default 10
     |     |- matching.py          <- lost-and-found scoring
     |     |- sos.py               <- SOS handling, nearest facility
     |     `- adapters/
-    |        `- telegram.py       <- Telegram webhook adapter
+    |        `- telegram.py       <- optional Telegram long-polling adapter
     |- backend/tests/
     |  |- test_risk.py
     |  |- test_matching.py

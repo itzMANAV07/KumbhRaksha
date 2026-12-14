@@ -1,33 +1,54 @@
 /**
- * useSSE : subscribes to GET /events and forwards parsed JSON messages.
- * Implements AGENTS.md Section 7.1 SSE subscription.
+ * useSSE : subscribes to GET /events with exponential backoff (1s to 30s)
+ * and tracks lastEventAt for stale-telemetry detection.
  */
 import { useEffect, useRef, useState } from "react";
 import { BASE } from "../api/client";
 
 const SSE_URL = `${BASE}/events`;
+const INITIAL_BACKOFF_MS = 1000;
+const MAX_BACKOFF_MS = 30_000;
 
 export interface SSEEvent {
   type: "init" | "tick" | "reset" | "incident";
   [key: string]: unknown;
 }
 
-export function useSSE(onMessage: (event: SSEEvent) => void) {
-  const onMessageRef = useRef(onMessage);
-  onMessageRef.current = onMessage;
+export interface UseSSEResult {
+  connected: boolean;
+  lastEventAt: number | null;
+}
 
-  const [connected, setConnected] = useState(false);
+export function useSSE(onMessage: (event: SSEEvent) => void): UseSSEResult {
+  const onMessageRef = useRef(onMessage);
 
   useEffect(() => {
-    let es: EventSource;
-    let retryTimeout: ReturnType<typeof setTimeout>;
+    onMessageRef.current = onMessage;
+  }, [onMessage]);
+
+  const [connected, setConnected] = useState(false);
+  const [lastEventAt, setLastEventAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    let es: EventSource | null = null;
+    let retryTimeout: ReturnType<typeof setTimeout> | undefined;
+    let backoffMs = INITIAL_BACKOFF_MS;
+    let cancelled = false;
 
     function connect() {
+      if (cancelled) return;
       es = new EventSource(SSE_URL);
 
-      es.onopen = () => setConnected(true);
+      es.onopen = () => {
+        if (cancelled) return;
+        backoffMs = INITIAL_BACKOFF_MS;
+        setConnected(true);
+      };
 
       es.onmessage = (e) => {
+        if (cancelled) return;
+        backoffMs = INITIAL_BACKOFF_MS;
+        setLastEventAt(Date.now());
         try {
           const data = JSON.parse(e.data) as SSEEvent;
           onMessageRef.current(data);
@@ -37,19 +58,25 @@ export function useSSE(onMessage: (event: SSEEvent) => void) {
       };
 
       es.onerror = () => {
+        if (cancelled) return;
         setConnected(false);
-        es.close();
-        retryTimeout = setTimeout(connect, 3000);
+        es?.close();
+        const delay = backoffMs;
+        backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2);
+        retryTimeout = setTimeout(connect, delay);
       };
     }
 
     connect();
 
     return () => {
+      cancelled = true;
       es?.close();
-      clearTimeout(retryTimeout);
+      if (retryTimeout !== undefined) {
+        clearTimeout(retryTimeout);
+      }
     };
   }, []);
 
-  return connected;
+  return { connected, lastEventAt };
 }

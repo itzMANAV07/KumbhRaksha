@@ -1,5 +1,12 @@
 # KumbhRaksha — Technical Blueprint
 
+This file describes the target product specification. The current
+implementation and gaps are documented in
+[`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md); sample data and test coverage are
+indexed in [`SAMPLE_DATA_AND_TESTS.md`](SAMPLE_DATA_AND_TESTS.md). Hackathon
+form answers, slides and delivery plan are in
+[`HACKATHON_SUBMISSION_REPORT.md`](HACKATHON_SUBMISSION_REPORT.md).
+
 ## 1. Overview
 
 KumbhRaksha is a crowd-safety command-and-control system for the Kumbh Mela.
@@ -28,7 +35,7 @@ data from pilgrims is collected or stored beyond the Mela window.
         |- chat/intent.py   (keyword rules + optional Gemini)
         |- matching.py      (lost & found scoring)
         |- sos.py           (SOS, nearest facility)
-        `- adapters/telegram.py  (webhook -> POST /chat)
+        `- adapters/telegram.py  (optional long-polling adapter)
 
 ---
 
@@ -227,16 +234,25 @@ Implemented in risk.py. Functions:
 
 ## 12. Deployment (demo / hackathon)
 
-- Run backend with: uvicorn app.main:app --host 0.0.0.0 --port 8000
-- Run frontend with: npm run dev (Vite dev server, port 5173)
-- Use ngrok for Telegram webhook if no public IP.
-- SQLite is ephemeral; reset with scripts/reset_seed.py between demos.
+- Run the backend from `backend/` with `uvicorn app.main:app --reload --port 8000`.
+- Run the frontend from `frontend/` with `npm run dev` (Vite port 5173).
+- Telegram uses long polling only; no webhook URL, public IP or tunnel is needed.
+- Keep the backend working directory and `DATABASE_URL` consistent when using
+  `scripts/reset_seed.py`; relative SQLite paths resolve from the process CWD.
+- Use only demo data in a public demo. Bind to localhost unless a reviewed
+  deployment configuration explicitly requires another interface.
 
 ---
 
 ## 13. Security & Privacy Notes
 
-- No real pilgrim data. Seed/demo data only.
-- chat_id stored only after explicit consent.
-- purge_after_mela.py deletes all LostReports, Incidents, Subscriptions.
-- Bot token and webhook secret are never committed; live only in .env.
+- Demo geography/facilities are sample data. Persisted reports and incidents
+  include chat identifiers and may include personal descriptors/location.
+- Explicit consent is required before storing any alert subscription; current
+  subscription persistence and alert delivery are incomplete (see the
+  technical design document).
+- `purge_after_mela.py` deletes rows from LostReports, Incidents and
+  Subscriptions; it does not schedule itself or erase backups, logs or
+  in-memory sessions.
+- Keep the Telegram bot token and optional Gemini key out of source control.
+  Telegram uses long polling; no webhook secret is needed.

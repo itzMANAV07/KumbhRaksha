@@ -5,12 +5,39 @@ NOTE: This module must NEVER call the LLM.
 """
 from __future__ import annotations
 import math
-from typing import Optional
+from typing import Iterable, Optional
 
 import re
 
-SOS_KEYWORDS_EN = {"help", "sos", "emergency"}
-SOS_KEYWORDS_HI = {"बचाओ", "मदद", "आपातकाल", "bachao", "madad", "aapatkal"}
+EMERGENCY_FACILITY_TYPES: tuple[str, ...] = ("medical", "hospital", "police")
+
+SOS_KEYWORDS_EN = {
+    "help",
+    "sos",
+    "emergency",
+    "ambulance",
+    "fire",
+    "bleeding",
+    "collapsed",
+    "unconscious",
+    "heart attack",
+    "cant breathe",
+    "can't breathe",
+    "stampede",
+    "crushed",
+}
+SOS_KEYWORDS_HI = {
+    "बचाओ",
+    "मदद",
+    "आपातकाल",
+    "bachao",
+    "madad",
+    "aapatkal",
+    "bacha lo",
+    "bchao",
+    "bachaao",
+    "madat",
+}
 SOS_KEYWORDS_REGIONAL = {
     # Bengali
     "জরুরি", "বাঁচাও",
@@ -25,15 +52,28 @@ SOS_KEYWORDS_REGIONAL = {
 }
 ALL_SOS_KEYWORDS = SOS_KEYWORDS_EN | SOS_KEYWORDS_HI | SOS_KEYWORDS_REGIONAL
 
+_LATIN_KEYWORDS: tuple[str, ...] = tuple(
+    sorted((k.lower() for k in ALL_SOS_KEYWORDS if k.isascii()), key=len, reverse=True)
+)
+_INDIC_KEYWORDS: frozenset[str] = frozenset(
+    k.lower() for k in ALL_SOS_KEYWORDS if not k.isascii()
+)
+_LATIN_SOS_RE = re.compile(
+    r"\b(?:"
+    + "|".join(r"\s+".join(re.escape(part) for part in kw.split()) for kw in _LATIN_KEYWORDS)
+    + r")\b"
+)
+_NON_SOS_SLASH_CMD_RE = re.compile(r"(?<!\S)/(?!sos\b)[a-z0-9_@/]+")
+
 
 def is_sos(text: str) -> bool:
-    """Return True if the message contains an SOS keyword."""
-    lower = text.lower()
-    words = set(re.findall(r"[\w\u0900-\u0DFF]+", lower))
-    lowered_keywords = {k.lower() for k in ALL_SOS_KEYWORDS}
-    if words & lowered_keywords:
+    """Return True if the message contains an SOS keyword or phrase."""
+    lower = text.lower().replace("\u2019", "'")
+    cleaned_latin = _NON_SOS_SLASH_CMD_RE.sub(" ", lower)
+    if _LATIN_SOS_RE.search(cleaned_latin):
         return True
-    return any(k.lower() in lower for k in lowered_keywords)
+    indic_tokens = set(re.findall(r"[\w\u0900-\u0963\u0966-\u0DFF]+", lower))
+    return bool(indic_tokens & _INDIC_KEYWORDS)
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -50,8 +90,12 @@ def find_nearest_facility(
     lat: float,
     lon: float,
     facilities: list[dict],
+    types: Optional[Iterable[str]] = None,
 ) -> Optional[dict]:
-    """Return the facility dict closest to (lat, lon)."""
+    """Return the facility dict closest to (lat, lon), optionally filtered by type."""
+    if types is not None:
+        allowed = set(types)
+        facilities = [f for f in facilities if f.get("type") in allowed]
     if not facilities:
         return None
     return min(
@@ -64,12 +108,14 @@ def build_sos_reply(facility: Optional[dict], lat: float, lon: float) -> str:
     """Build the SOS reply message (no LLM, template only)."""
     if facility is None:
         return (
-            "SOS received. No facility data available. "
-            "Please contact authorities immediately."
+            "SOS received. No emergency facility available. "
+            "Call 112 (police) or 108 (ambulance) yourself. This demo dispatches no responders."
         )
     dist = haversine_km(lat, lon, facility["lat"], facility["lon"])
     maps_link = f"https://maps.google.com/?q={facility['lat']},{facility['lon']}"
+    fac_type = f" [{facility['type']}]" if facility.get("type") else ""
     return (
-        f"SOS received. Nearest facility: {facility['name']} "
-        f"({dist:.2f} km away). {maps_link}"
+        f"SOS received. Nearest facility: {facility['name']}{fac_type} "
+        f"({dist:.2f} km away). {maps_link} "
+        "Call 112 (police) or 108 (ambulance) yourself. This demo dispatches no responders."
     )

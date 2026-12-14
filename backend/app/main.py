@@ -8,22 +8,51 @@ import json
 import logging
 import pathlib
 import asyncio
+import re
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
+from app.auth import require_sim_access
 from app.config import settings
 from app.database import engine as db_engine, Base, AsyncSessionLocal
 from app.models import Zone, Facility
 from app.schemas import ZoneGeoJSON, FacilitiesList
 from app.sim import engine as sim_engine
-from app.routers import events, zones, chat, sos, lost_found
+from app.sim.scenarios import SCENARIOS
+from app.routers import events, zones, chat, sos, lost_found, telemetry
 from app.adapters import telegram as tg_adapter
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+# httpx and python-telegram-bot log request details / Bot API URLs at INFO.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("telegram").setLevel(logging.WARNING)
+logging.getLogger("telegram.ext").setLevel(logging.WARNING)
+
+
+class _SecretRedactionFilter(logging.Filter):
+    """Remove Telegram credentials from messages and formatted exceptions."""
+
+    _token_pattern = re.compile(r"(https?://api\.telegram\.org/bot)[^/\s\"']+|bot\d+:[A-Za-z0-9_-]+", re.IGNORECASE)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        rendered = record.getMessage()
+        if record.exc_info:
+            rendered = f"{rendered}\n{logging.Formatter().formatException(record.exc_info)}"
+        redacted = self._token_pattern.sub("[TELEGRAM_TOKEN_REDACTED]", rendered)
+        if redacted != rendered:
+            record.msg = redacted
+            record.args = ()
+            record.exc_info = None
+        return True
+
+
+_secret_filter = _SecretRedactionFilter()
+for _handler in logging.getLogger().handlers:
+    _handler.addFilter(_secret_filter)
 
 DATA_DIR = pathlib.Path(__file__).parent.parent.parent / "data"
 
@@ -129,8 +158,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -141,12 +170,18 @@ async def health():
     return {"status": "ok"}
 
 
+@app.get("/config")
+async def get_config():
+    return {"demo_mode": settings.demo_mode}
+
+
 # Routers
 app.include_router(events.router)
 app.include_router(zones.router)
 app.include_router(chat.router)
 app.include_router(sos.router)
 app.include_router(lost_found.router)
+app.include_router(telemetry.router)
 
 # Simulator control
 from app.schemas import ScenarioRequest
@@ -154,12 +189,20 @@ from app.sim import engine as _sim
 
 
 @app.post("/sim/scenario")
-async def set_scenario(req: ScenarioRequest):
+async def set_scenario(
+    req: ScenarioRequest,
+    _: None = Depends(require_sim_access),
+):
+    if req.scenario not in SCENARIOS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown scenario: {req.scenario}. Available: {sorted(SCENARIOS)}",
+        )
     await _sim.set_scenario(req.scenario)
     return {"ok": True, "scenario": req.scenario}
 
 
 @app.post("/sim/reset")
-async def reset_sim():
+async def reset_sim(_: None = Depends(require_sim_access)):
     await _sim.reset()
     return {"ok": True}

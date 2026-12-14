@@ -1,5 +1,5 @@
 /**
- * Dashboard : State-of-the-art Bento Grid interface for KumbhRaksha.
+ * Dashboard for the KumbhRaksha simulated crowd-safety prototype.
  * Features:
  * - Hero reveal animation
  * - Social proof compliance & authority benchmarks
@@ -12,7 +12,7 @@
  * - Slide-in Zone Inspector & Rise-for-task cards
  */
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ZoneMap, type Incident } from "../components/ZoneMap";
 import { AlertFeed, type Alert } from "../components/AlertFeed";
 import { ScenarioSelector } from "../components/ScenarioSelector";
@@ -28,24 +28,36 @@ interface ZoneRuntimeState {
   level: string;
   forecast_minutes: number | null;
   divert_to: string | null;
+  data_source?: "sim" | "live";
 }
 
 const ZONE_NAMES: Record<string, string> = {};
 
 export function Dashboard() {
+  const navigate = useNavigate();
   const [zones, setZones] = useState<ZoneResponse[]>([]);
   const [runtimeState, setRuntimeState] = useState<Record<string, ZoneRuntimeState>>({});
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidents] = useState<Incident[]>([]);
+  const [incidentTotal, setIncidentTotal] = useState(0);
+  const [demoMode, setDemoMode] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [mountTime] = useState(() => Date.now());
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
+  const [userZoneId, setUserZoneId] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [scenario, setScenario] = useState("calm");
   const [alertCount, setAlertCount] = useState(0);
   const [activeStep, setActiveStep] = useState<string>("predict");
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Load zone geometry
+  // Load backend config (demo_mode) and zone geometry
   useEffect(() => {
-    setIsLoading(true);
+    api.getConfig()
+      .then((cfg) => setDemoMode(Boolean(cfg.demo_mode)))
+      .catch(() => setDemoMode(false));
+
     api.getZones()
       .then((data) => {
         setZones(data);
@@ -60,43 +72,31 @@ export function Dashboard() {
       });
   }, []);
 
-  // Poll for incidents every 10 s
+  // Poll public zone-level incident summary every 10 s (no coordinates exposed)
   useEffect(() => {
-    const fetchIncidents = () => {
+    const fetchSummary = () => {
       api
-        .getIncidents()
-        .then(
-          (
-            data: Array<{
-              id: number;
-              lat: number;
-              lon: number;
-              nearest_facility_id?: string | null;
-              status: string;
-              created_at: string;
-            }>
-          ) => {
-            setIncidents(
-              data.map((i) => ({
-                id: i.id,
-                lat: i.lat,
-                lon: i.lon,
-                facility_name: i.nearest_facility_id ?? null,
-                status: i.status,
-                created_at: i.created_at,
-              }))
-            );
-          }
-        )
+        .getIncidentsSummary()
+        .then((summary) => {
+          setIncidentTotal(summary.total ?? 0);
+        })
         .catch(() => {});
     };
-    fetchIncidents();
-    const interval = setInterval(fetchIncidents, 10_000);
+    fetchSummary();
+    const interval = setInterval(fetchSummary, 10_000);
     return () => clearInterval(interval);
+  }, []);
+
+  // Track elapsed time for 15 s STALE DATA banner
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const handleSSEMessage = useCallback((event: SSEEvent) => {
     if (event.type === "init" || event.type === "tick") {
+      const currentScenario = (event as SSEEvent & { scenario?: string }).scenario;
+      if (currentScenario) setScenario(currentScenario);
       const zonesList = event.zones as Array<{
         zone_id: string;
         count: number;
@@ -104,7 +104,14 @@ export function Dashboard() {
         level: string;
         forecast_minutes: number | null;
         divert_to: string | null;
+        data_source?: "sim" | "live";
       }>;
+
+      if (event.type === "tick") {
+        const highestDensity = Math.max(0, ...zonesList.map((zone) => zone.density));
+        const scenarioName = currentScenario;
+        setActiveStep(scenarioName === "calm" ? "sense" : highestDensity >= 2.5 ? "divert" : "predict");
+      }
 
       setRuntimeState((prev) => {
         const next = { ...prev };
@@ -118,6 +125,7 @@ export function Dashboard() {
             level: z.level,
             forecast_minutes: z.forecast_minutes,
             divert_to: z.divert_to,
+            data_source: z.data_source,
           };
 
           if (
@@ -133,8 +141,8 @@ export function Dashboard() {
               level: z.level,
               message:
                 z.level === "red"
-                  ? `Critical density reached! Immediate diversion advised.`
-                  : `Zone approaching danger threshold (${z.density.toFixed(2)} p/m²)`,
+                  ? `Simulated density reached the critical threshold (${z.density.toFixed(2)} people/m²).`
+                  : `Simulated density is elevated (${z.density.toFixed(2)} people/m²).`,
               forecast_minutes: z.forecast_minutes,
               divert_to: z.divert_to,
               timestamp: Date.now(),
@@ -151,34 +159,20 @@ export function Dashboard() {
     } else if (event.type === "incident") {
       const inc = event.incident as {
         id: number;
-        lat: number;
-        lon: number;
-        facility_name?: string | null;
+        zone_id?: string | null;
         status: string;
         created_at: string;
       };
-      setIncidents((prev) => {
-        if (prev.some((i) => i.id === inc.id)) return prev;
-        return [
-          {
-            id: inc.id,
-            lat: inc.lat,
-            lon: inc.lon,
-            facility_name: inc.facility_name ?? null,
-            status: inc.status,
-            created_at: inc.created_at,
-          },
-          ...prev,
-        ].slice(0, 20);
-      });
+      const zoneLabel = inc.zone_id ? (ZONE_NAMES[inc.zone_id] ?? inc.zone_id) : "Zone not matched";
+      setIncidentTotal((t) => t + 1);
       setAlertCount((c) => c + 1);
       setAlerts((prev) => [
         {
           id: `sos-${inc.id}-${Date.now()}`,
-          zone_id: "sos",
-          zone_name: "SOS BEACON",
+          zone_id: inc.zone_id ?? "sos",
+          zone_name: `SOS · ${zoneLabel}`,
           level: "red",
-          message: `Incident #${inc.id} routed to ${inc.facility_name ?? "Emergency Response Unit"}`,
+          message: `Demo incident #${inc.id} recorded (${inc.status}).`,
           forecast_minutes: null,
           divert_to: null,
           timestamp: Date.now(),
@@ -192,7 +186,8 @@ export function Dashboard() {
     }
   }, []);
 
-  const connected = useSSE(handleSSEMessage);
+  const { connected, lastEventAt } = useSSE(handleSSEMessage);
+  const isStale = nowMs - (lastEventAt ?? mountTime) > 15_000;
 
   // Merge runtime state into zone objects
   const zonesWithState: ZoneResponse[] = zones.map((z) => ({
@@ -210,6 +205,46 @@ export function Dashboard() {
     ? zonesWithState.find((z) => z.id === selectedZoneId) ?? null
     : null;
 
+  const userZone = userZoneId
+    ? zonesWithState.find((z) => z.id === userZoneId) ?? null
+    : null;
+
+  const handleUseMyLocation = () => {
+    if (!("geolocation" in navigator)) {
+      setLocationNotice("Browser geolocation is unavailable.");
+      return;
+    }
+    setLocating(true);
+    setLocationNotice(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const zone = await api.getZoneAt(pos.coords.latitude, pos.coords.longitude);
+          setUserZoneId(zone.id);
+          setSelectedZoneId(zone.id);
+          const divertName = zone.divert_to
+            ? ZONE_NAMES[zone.divert_to] ?? zone.divert_to
+            : null;
+          setLocationNotice(
+            divertName
+              ? `You are in ${zone.name}. Divert to: ${divertName}.`
+              : `You are in ${zone.name}. No diversion active.`
+          );
+        } catch {
+          setUserZoneId(null);
+          setLocationNotice("Your location is outside the 6 simulated Mela zones.");
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        setLocating(false);
+        setLocationNotice("Could not access browser location.");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
   const totalCrowd = zonesWithState.reduce((acc, z) => acc + (z.count ?? 0), 0);
 
   // Calculate dynamic primary action per screen
@@ -219,7 +254,9 @@ export function Dashboard() {
     (highestRiskZone && (highestRiskZone.level === "orange" || highestRiskZone.level === "red"))
   );
 
-  let primaryActionLabel = "Run Peak Snan Surge Simulation";
+  let primaryActionLabel = demoMode
+    ? "Run Peak Snan Surge Simulation"
+    : "Open Safety Chat Assistant";
   if (selectedZone && selectedZone.divert_to) {
     primaryActionLabel = `Execute Corridor Divert: Avoid ${selectedZone.name}`;
   } else if (highestRiskZone && (highestRiskZone.level === "orange" || highestRiskZone.level === "red")) {
@@ -238,15 +275,21 @@ export function Dashboard() {
     } else if (isSurge) {
       if (highestRiskZone) setSelectedZoneId(highestRiskZone.id);
       setActiveStep("predict");
-    } else {
+    } else if (demoMode) {
       api.setScenario("peak_snan_morning").then(() => setScenario("peak_snan_morning"));
       setActiveStep("predict");
+    } else {
+      navigate("/chat");
     }
   };
 
   const handleStepClick = (stepId: string) => {
     setActiveStep(stepId);
-    if (stepId === "sense" && zonesWithState.length > 0) {
+    if (stepId === "dispatch") {
+      navigate("/operator");
+    } else if (stepId === "reunite") {
+      navigate("/lost-found");
+    } else if (stepId === "sense" && zonesWithState.length > 0) {
       setSelectedZoneId(null);
     } else if (stepId === "predict" && highestRiskZone) {
       setSelectedZoneId(highestRiskZone.id);
@@ -279,8 +322,38 @@ export function Dashboard() {
       {/* 3. SCENARIO RADAR CONTROLS */}
       <div className="dashboard-control-strip">
         <div className="control-strip-left">
-          <span className="control-label">SIMULATION SCENARIO:</span>
-          <ScenarioSelector current={scenario} onChange={setScenario} />
+          {demoMode && (
+            <>
+              <span className="control-label">SIMULATION SCENARIO:</span>
+              <ScenarioSelector current={scenario} onChange={(nextScenario) => {
+                setScenario(nextScenario);
+                setActiveStep(nextScenario === "calm" ? "sense" : "predict");
+              }} />
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={handleUseMyLocation}
+            disabled={locating}
+          >
+            {locating ? "Locating…" : "Use my location"}
+          </button>
+          {userZone ? (
+            <span className="legend-chip" role="status">
+              Your zone: {userZone.name}
+              {userZone.data_source === "live" ? " · live" : ""}
+              {userZone.divert_to
+                ? ` · Divert: ${ZONE_NAMES[userZone.divert_to] ?? userZone.divert_to}`
+                : " · Safe"}
+            </span>
+          ) : (
+            locationNotice && (
+              <span className="legend-chip" role="status">
+                {locationNotice}
+              </span>
+            )
+          )}
         </div>
 
         <div className="control-strip-right">
@@ -301,6 +374,12 @@ export function Dashboard() {
         </div>
       </div>
 
+      {isStale && (
+        <div className="lf-form__error" role="alert" style={{ marginBottom: "1rem" }}>
+          <strong>STALE DATA:</strong> No telemetry update received in the last 15 seconds.
+        </div>
+      )}
+
       {/* 4. SKELETON / BENTO GRID LAYOUT */}
       {isLoading ? (
         <SkeletonLayout />
@@ -310,19 +389,26 @@ export function Dashboard() {
           <div className="bento-card bento-card--map">
             <div className="bento-card-header">
               <div className="bento-header-left">
-                <span className="bento-radar-icon bento-radar-icon--map" aria-hidden="true" />
+                <svg className="bento-radar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m3 6 5.5-2 7 2.5L21 4v14l-5.5 2-7-2.5L3 20z"/><path d="M8.5 4v13.5M15.5 6.5V20"/></svg>
                 <div>
-                  <h2 className="bento-title">Spatial GIS Density Radar</h2>
-                  <span className="bento-subtitle">6 Haridwar Ghat Polygons: Real-time Influx</span>
+                  <h2 className="bento-title">Crowd density by zone</h2>
+                  <span className="bento-subtitle">Six sample zones · simulated counts</span>
                 </div>
               </div>
               <div className="bento-header-badges">
-                {incidents.length > 0 && (
+                {zonesWithState
+                  .filter((z) => z.data_source === "live")
+                  .map((z) => (
+                    <span key={z.id} className="legend-chip legend-chip--green" title="Live telemetry active">
+                      {z.name}: live
+                    </span>
+                  ))}
+                {incidentTotal > 0 && (
                   <span className="sos-beacon-badge">
-                    {incidents.length} ACTIVE INCIDENT{incidents.length > 1 ? "S" : ""}
+                    {incidentTotal} INCIDENT RECORD{incidentTotal > 1 ? "S" : ""}
                   </span>
                 )}
-                <span className="bento-live-badge">REAL-TIME TELEMETRY</span>
+                <span className="bento-live-badge">SIMULATED TELEMETRY</span>
               </div>
             </div>
 
@@ -340,10 +426,10 @@ export function Dashboard() {
           <div className="bento-card bento-card--divert rise-for-task">
             <div className="bento-card-header">
               <div className="bento-header-left">
-                <span className="bento-radar-icon bento-radar-icon--neon bento-radar-icon--divert" aria-hidden="true" />
+                <svg className="bento-radar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 21 20H3z"/><path d="M12 9v4M12 17h.01"/></svg>
                 <div>
-                  <h3 className="bento-title">Predictive Threat Radar</h3>
-                  <span className="bento-subtitle">30-Min Influx Gradient</span>
+                  <h3 className="bento-title">Risk summary</h3>
+                  <span className="bento-subtitle">Short-horizon threshold estimate</span>
                 </div>
               </div>
               <span className={`bento-risk-pill bento-risk-pill--${highestRiskZone?.level ?? "green"}`}>
@@ -357,7 +443,14 @@ export function Dashboard() {
                   <div className="threat-stat-row">
                     <div className="threat-stat">
                       <span className="threat-stat-label">MAX CONCENTRATION</span>
-                      <span className="threat-stat-val">{highestRiskZone.name}</span>
+                      <span className="threat-stat-val">
+                        {highestRiskZone.name}
+                        {highestRiskZone.data_source === "live" && (
+                          <span className="legend-chip legend-chip--green" style={{ marginLeft: "0.4rem" }}>
+                            live
+                          </span>
+                        )}
+                      </span>
                     </div>
                     <div className="threat-stat">
                       <span className="threat-stat-label">CURRENT DENSITY</span>
@@ -371,28 +464,28 @@ export function Dashboard() {
                     <div className="forecast-banner rise-for-task">
                       <span className="forecast-icon forecast-icon--warn" aria-hidden="true" />
                       <div className="forecast-text">
-                        <strong>Projected RED in ~{Math.round(highestRiskZone.forecast_minutes)} min</strong>
-                        <span>Influx exceeds corridor capacity limit</span>
+                        <strong>Estimated critical threshold in about {Math.round(highestRiskZone.forecast_minutes)} sim-min</strong>
+                        <span>Linear estimate from simulated counts</span>
                       </div>
                     </div>
                   ) : (
                     <div className="forecast-banner forecast-banner--safe">
                       <span className="forecast-icon forecast-icon--ok" aria-hidden="true" />
                       <div className="forecast-text">
-                        <strong>Density Gradient Stable</strong>
-                        <span>No surge above threshold detected</span>
+                        <strong>No threshold estimate available</strong>
+                        <span>Counts are not currently rising toward the threshold</span>
                       </div>
                     </div>
                   )}
 
                   <div className="divert-recommendation-card">
-                    <span className="divert-lead-label">RECOMMENDED ESCAPE CORRIDOR:</span>
+                    <span className="divert-lead-label">LOWEST-RISK ADJACENT ZONE:</span>
                     <div className="divert-target-row">
                       <span className="divert-arrow-icon" aria-hidden="true">&#8594;</span>
                       <span className="divert-zone-name">
                         {highestRiskZone.divert_to
                           ? ZONE_NAMES[highestRiskZone.divert_to] ?? highestRiskZone.divert_to
-                          : "Maintain Current Dispersion"}
+                          : "No adjacent zone below critical risk"}
                       </span>
                       {highestRiskZone.divert_to && (
                         <button
@@ -416,25 +509,24 @@ export function Dashboard() {
           <div className="bento-card bento-card--telegram rise-for-task">
             <div className="bento-card-header">
               <div className="bento-header-left">
-                <span className="bento-radar-icon bento-radar-icon--telegram" aria-hidden="true" />
+                <svg className="bento-radar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.2A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 12h8M8 9h5"/></svg>
                 <div>
-                  <h3 className="bento-title">Safety Bot &amp; Snan Pass</h3>
-                  <span className="bento-subtitle">7 Languages, E-Pass &amp; Amenities</span>
+                  <h3 className="bento-title">Safety Chat</h3>
+                  <span className="bento-subtitle">Chat simulator · seven interface languages</span>
                 </div>
               </div>
-              <span className="telegram-status-pill">ONLINE</span>
+              <span className="telegram-status-pill">WEB DEMO</span>
             </div>
 
             <div className="telegram-card-body">
               <p className="telegram-desc">
-                Interactive assistant for crowd telemetry, free Snan E-Pass tokens,
-                safe corridor diversions, and 24x7 medical or lost-person assistance.
+                Ask about simulated zone density, adjacent-zone suggestions, SOS logging,
+                and text-only lost-and-found matching.
               </p>
 
               <div className="sample-prompts-tray">
-                <span className="prompt-pill">"Book Free Snan Pass"</span>
                 <span className="prompt-pill">"Har Ki Pauri crowd"</span>
-                <span className="prompt-pill">"Doctor &amp; drinking water"</span>
+                <span className="prompt-pill">"Suggest an adjacent zone"</span>
                 <span className="prompt-pill">"help / bachao"</span>
               </div>
 
@@ -444,14 +536,6 @@ export function Dashboard() {
                   <span>&#8594;</span>
                 </Link>
 
-                <a
-                  href="https://t.me/kumbh_raksha_safety_bot"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="telegram-simulator-link"
-                >
-                  Telegram Bot ↗
-                </a>
               </div>
             </div>
           </div>
@@ -460,10 +544,10 @@ export function Dashboard() {
           <div className="bento-card bento-card--lostfound">
             <div className="bento-card-header">
               <div className="bento-header-left">
-                <span className="bento-radar-icon bento-radar-icon--search" aria-hidden="true" />
+                <svg className="bento-radar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
                 <div>
                   <h3 className="bento-title">Lost &amp; Found Radar</h3>
-                  <span className="bento-subtitle">Biometric-Free Multi-Factor Matcher</span>
+                  <span className="bento-subtitle">Text descriptor matching</span>
                 </div>
               </div>
               <Link to="/lost-found" className="bento-link-action">
@@ -473,15 +557,17 @@ export function Dashboard() {
 
             <div className="lostfound-card-body">
               <div className="scoring-formula-strip">
-                <span className="formula-tag">0.4 Clothing</span>
-                <span className="formula-tag">0.3 Age</span>
-                <span className="formula-tag">0.2 Zone</span>
-                <span className="formula-tag">0.1 Time</span>
+                <span className="formula-tag">0.30 Clothing</span>
+                <span className="formula-tag">0.20 Age</span>
+                <span className="formula-tag">0.15 Gender</span>
+                <span className="formula-tag">0.15 Zone</span>
+                <span className="formula-tag">0.10 Time</span>
+                <span className="formula-tag">0.10 Marks/Ht</span>
                 <span className="formula-threshold">&ge; 0.6 MATCH</span>
               </div>
               <p className="lostfound-sub-info">
-                Text-based clothing and proximity scoring protects pilgrim privacy with zero face
-                recognition or permanent biometrics.
+                Matches normalize clothing colours/garments, age bands, gender, zone, time, and
+                marks. Use demo data only.
               </p>
               <div className="lostfound-action-bar">
                 <Link to="/lost-found" className="lostfound-primary-btn">
@@ -495,10 +581,10 @@ export function Dashboard() {
           <div className="bento-card bento-card--alerts rise-for-task">
             <div className="bento-card-header">
               <div className="bento-header-left">
-                <span className="bento-radar-icon bento-radar-icon--alert" aria-hidden="true" />
+                <svg className="bento-radar-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
                 <div>
-                  <h3 className="bento-title">Live Alert Feed</h3>
-                  <span className="bento-subtitle">Autonomous Safety Broadcasts</span>
+                  <h3 className="bento-title">Zone and incident updates</h3>
+                  <span className="bento-subtitle">Generated from simulated state changes</span>
                 </div>
               </div>
               {alertCount > 0 && <span className="alert-count-pill">{alertCount} NEW</span>}
@@ -522,7 +608,14 @@ export function Dashboard() {
             <div className="drawer-header">
               <div>
                 <span className="drawer-pretitle">SPATIAL SECTOR DETAIL</span>
-                <h2 className="drawer-title">{selectedZone.name}</h2>
+                <h2 className="drawer-title">
+                  {selectedZone.name}
+                  {selectedZone.data_source === "live" && (
+                    <span className="legend-chip legend-chip--green" style={{ marginLeft: "0.5rem" }}>
+                      live
+                    </span>
+                  )}
+                </h2>
               </div>
               <button
                 className="drawer-close-btn"
@@ -562,7 +655,7 @@ export function Dashboard() {
                 <span className="drawer-metric-label">TIME TO RED</span>
                 <span className="drawer-metric-val drawer-metric-val--alert">
                   {selectedZone.forecast_minutes != null
-                    ? `~${Math.round(selectedZone.forecast_minutes)} min`
+                    ? `about ${Math.round(selectedZone.forecast_minutes)} sim-min`
                     : "Stable"}
                 </span>
               </div>

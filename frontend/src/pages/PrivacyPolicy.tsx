@@ -40,8 +40,9 @@ export function PrivacyPolicy() {
             </li>
             <li>
               <strong>Telegram subscriptions:</strong> If a user explicitly consents to zone
-              alerts, their Telegram chat ID and preferred zone are stored to deliver alerts.
-              This data is never shared with third parties and is deleted after the Mela window.
+              or generic lost-and-found alerts, their Telegram chat ID and alert preference are
+              stored to deliver notices. Lost-and-found notices do not include names or clothing
+              details. This data is never shared with third parties and is deleted after the Mela window.
             </li>
           </ul>
         </section>

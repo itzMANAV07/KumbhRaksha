@@ -49,7 +49,7 @@ export function AlertFeed({ alerts }: Props) {
           <p className="alert-item__msg">{a.message}</p>
           {a.forecast_minutes != null && (
             <p className="alert-item__forecast">
-              Estimated RED in {Math.round(a.forecast_minutes)} min
+              Estimated RED in about {Math.round(a.forecast_minutes)} sim-min
             </p>
           )}
           {a.divert_to && (

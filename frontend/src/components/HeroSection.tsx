@@ -30,7 +30,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         <div className="hero-badges">
           <span className="hero-status-pill">
             <span className="hero-status-dot" />
-            GIS RADAR ACTIVE
+            DEMO DASHBOARD
           </span>
           <SimBadge />
         </div>
@@ -45,14 +45,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </h1>
 
         <p className="hero-subtext">
-          Real-time crowd density monitoring across 6 ghat zones. 30-minute surge forecasting,
-          bilingual diversion alerts, and text-based lost-and-found matching for Kumbh Mela pilgrims.
+          A simulated crowd-safety dashboard for six sample zones, with density estimates,
+          adjacent-zone suggestions, SOS logging, and text-based lost-and-found matching.
         </p>
 
         {totalCrowd > 0 && (
           <div className="hero-telemetry">
-            <span className="hero-telemetry-label">LIVE FOOTFALL:</span>
-            <span className="hero-telemetry-value">{totalCrowd.toLocaleString()} pilgrims tracked</span>
+            <span className="hero-telemetry-label">SIMULATED COUNT:</span>
+            <span className="hero-telemetry-value">{totalCrowd.toLocaleString()} people across sample zones</span>
           </div>
         )}
 
@@ -89,8 +89,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         </div>
         <div className="hero-stat-divider" />
         <div className="hero-stat">
-          <span className="hero-stat-value">No PII</span>
-          <span className="hero-stat-label">Text descriptors only: no biometrics</span>
+          <span className="hero-stat-value">Text only</span>
+          <span className="hero-stat-label">Lost-and-found descriptors</span>
         </div>
       </div>
     </section>

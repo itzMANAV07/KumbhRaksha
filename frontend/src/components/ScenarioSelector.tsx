@@ -57,8 +57,10 @@ export function ScenarioSelector({ current, onChange }: Props) {
         className="scenario-selector__reset"
         onClick={handleReset}
         title="Reset all zones to calm state"
+        type="button"
       >
-        ↺ Reset
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M20 7v5h-5"/><path d="M19 12a7 7 0 1 1-2.05-4.95L20 12"/></svg>
+        Reset
       </button>
     </div>
   );

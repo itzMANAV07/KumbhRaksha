@@ -3,6 +3,7 @@ import { BrowserRouter, NavLink, Route, Routes, Link } from "react-router-dom";
 import { Dashboard } from "./pages/Dashboard";
 import { LostFound } from "./pages/LostFound";
 import { ChatSim } from "./pages/ChatSim";
+import { Operator } from "./pages/Operator";
 import { PrivacyPolicy } from "./pages/PrivacyPolicy";
 import { TermsAndConditions } from "./pages/TermsAndConditions";
 import "./App.css";
@@ -57,6 +58,15 @@ function Nav() {
         >
           Chat Simulator
         </NavLink>
+        <NavLink
+          id="nav-operator"
+          to="/operator"
+          className={({ isActive }) =>
+            `app-nav__link ${isActive ? "app-nav__link--active" : ""}`
+          }
+        >
+          Operator
+        </NavLink>
       </div>
 
       {/* Mobile hamburger */}
@@ -83,6 +93,9 @@ function Nav() {
           <NavLink id="nav-chat-m" to="/chat" className="app-nav__mobile-link">
             Chat Simulator
           </NavLink>
+          <NavLink id="nav-operator-m" to="/operator" className="app-nav__mobile-link">
+            Operator
+          </NavLink>
         </div>
       )}
     </nav>
@@ -95,7 +108,7 @@ function Footer() {
       <div className="app-footer__inner">
         <div className="app-footer__brand-block">
           <span className="app-footer__brand">KumbhRaksha: Crowd Safety System for Kumbh Mela</span>
-          <span className="app-footer__domain">kumbhraksha.org.in</span>
+          <span className="app-footer__domain">Simulation prototype</span>
         </div>
         <nav className="app-footer__links" aria-label="Legal">
           <Link to="/privacy-policy" className="app-footer__link">Privacy Policy</Link>
@@ -116,6 +129,7 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/lost-found" element={<LostFound />} />
             <Route path="/chat" element={<ChatSim />} />
+            <Route path="/operator" element={<Operator />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
             <Route path="/terms" element={<TermsAndConditions />} />
           </Routes>
